@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from config import CACHE_DIR
+from config import CACHE_DIR, LAPS_DIR
 from src.ingest.identity import is_cancelled_event, venue_identity
 from .position import CircuitGeometry
 from .replay import ReplaySession
@@ -222,9 +222,13 @@ class TimingNormalizer:
 
 
 class RaceRepository:
-    def __init__(self, cache_dir: Path | str = CACHE_DIR):
+    def __init__(self, cache_dir: Path | str = CACHE_DIR, laps_dir: Path | str | None = None):
         self.cache_dir = Path(cache_dir)
         self.root = self.cache_dir / "race_control"
+        # Normalised lap cache from `run_pipeline.py ingest-laps`. A custom cache
+        # directory (tests, other workspaces) never reads the project's laps.
+        default_laps = LAPS_DIR if self.cache_dir == Path(CACHE_DIR) else self.cache_dir / "laps"
+        self.laps_dir = Path(laps_dir) if laps_dir is not None else default_laps
 
     def _http(self):
         import requests_cache
@@ -439,10 +443,18 @@ class RaceRepository:
         duration and fifteen minutes. This deliberately includes the pre-session
         stream offset. No race lap is admitted to pre-race model fitting.
         """
-        path = self._aux_cache_path("practice", season, round_number)
+        race = self._race(season, round_number)
+        from src.ingest.laps import practice_observations_from_cache
+        try:
+            cached = practice_observations_from_cache(season, round_number, root=self.laps_dir,
+                                                      race_start=race.get("race_date"))
+        except ValueError:
+            cached = []  # Stale or mismatched lap cache: fall back, never guess.
+        if cached:
+            return cached
+        path = self._aux_cache_path("practice", season, round_number, race)
         if path.exists():
             return json.loads(path.read_text())
-        race = self._race(season, round_number)
         observations = []
         for name, code in (("Practice 2", "FP2"), ("Practice 1", "FP1"), ("Practice 3", "FP3"), ("Qualifying", "Q")):
             try:

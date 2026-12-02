@@ -4,6 +4,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_ROOT / "data"
 CACHE_DIR = DATA_DIR / "cache"
 PROCESSED_DIR = DATA_DIR / "processed"
+LAPS_DIR = PROCESSED_DIR / "laps"
 
 HISTORICAL_SEASONS = list(range(2019, 2026))
 PREDICTION_SEASON = 2026

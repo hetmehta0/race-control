@@ -28,6 +28,7 @@ from src.ingest.fastf1_loader import (
     load_race_laps,
     ingestion_status,
 )
+from src.ingest.laps import DEFAULT_SESSIONS, SESSION_CODES, ingest_laps, laps_status
 from src.pipeline.tabularize import (
     build_race_meta,
     build_quali_driver,
@@ -118,6 +119,17 @@ def _save_raw_tables(quali_df, results_df, *, prefer_detailed=False, replace_sum
 
     logger.info("Ingested %d qualifying rows, %d result rows", len(quali_df), len(results_df))
     return quali_df, results_df
+
+
+def step_ingest_laps(args):
+    """Cache practice and race laps (one parquet per session) for completed races."""
+    logger.info("=== LAP INGESTION ===")
+    seasons = args.seasons or ([args.season] if args.season else None)
+    state = ingest_laps(seasons, args.sessions, from_race=args.from_race, through_race=args.through_race,
+                        race=args.race, refresh=args.refresh, retry_missing=args.retry_missing)
+    print(f"Lap ingestion {state['status']}: {state['saved']} sessions cached, "
+          f"{state['unavailable']} not held/unavailable, {state['pending']} pending.")
+    print(laps_status())
 
 
 def step_ingest_summary(seasons=None):
@@ -778,12 +790,17 @@ def main():
     parser.add_argument(
         "stage",
         nargs="?", default="interactive",
-        choices=["interactive", "legacy-menu", "status", "ingest", "ingest-summary", "ingest-status", "tabularize", "features", "normalize", "train", "evaluate", "forecast-backtest", "predict", "all"],
+        choices=["interactive", "legacy-menu", "status", "ingest", "ingest-summary", "ingest-status", "ingest-laps", "laps-status", "tabularize", "features", "normalize", "train", "evaluate", "forecast-backtest", "predict", "all"],
         help="Pipeline stage to run",
     )
     parser.add_argument("--seasons", nargs="+", type=int, default=None)
     parser.add_argument("--from-race", help="Inclusive first race in each selected season")
     parser.add_argument("--through-race", help="Inclusive last race in each selected season")
+    parser.add_argument("--sessions", nargs="+", type=str.upper, choices=SESSION_CODES, default=list(DEFAULT_SESSIONS),
+                        help="ingest-laps sessions (default: FP1 FP2 FP3 R)")
+    parser.add_argument("--refresh", action="store_true", help="ingest-laps: re-download sessions already cached")
+    parser.add_argument("--retry-missing", action="store_true",
+                        help="ingest-laps: ask again for sessions previously marked unavailable")
     parser.add_argument("--min-train-races", type=int, default=40)
     parser.add_argument("--tuning-races", type=int, default=10)
     parser.add_argument("--entries", type=Path)
@@ -831,6 +848,8 @@ def main():
         "ingest": lambda: step_ingest(args.seasons, args.from_race, args.through_race, args.race),
         "ingest-summary": lambda: step_ingest_summary(args.seasons or ([args.season] if args.season else None)),
         "ingest-status": ingestion_status,
+        "ingest-laps": lambda: step_ingest_laps(args),
+        "laps-status": lambda: print(laps_status()),
         "tabularize": step_tabularize,
         "features": step_features,
         "normalize": step_normalize,

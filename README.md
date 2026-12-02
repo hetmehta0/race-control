@@ -71,6 +71,10 @@ The live adapter uses the current anonymous [F1 SignalR Core endpoint used by Fa
 
 Data are cached locally through the existing [FastF1 stack](https://github.com/theOehrly/Fast-F1). FastF1 software is [MIT licensed](https://github.com/theOehrly/Fast-F1/blob/main/LICENSE); that does not license Formula 1 timing data or marks for redistribution. This is an unofficial personal analysis tool; source data remain subject to [Formula 1's rights and guidelines](https://www.formula1.com/en/information/guidelines.4EOKE9RRqevL4niTK9kWyt). No third-party client source was copied. The fictional demo geometry and events are authored in this project.
 
+## Lap cache
+
+`ingest-laps` stores one normalised parquet file per session in `data/processed/laps/` (laps, stints, compound, tyre age, sector times, pit in/out, track status, a `clean` flag and an `available_at` cutoff). Sources are tried in order: FastF1's local cache, read offline with no requests, then the free [OpenF1](https://openf1.org) historical API with its own HTTP cache in `data/cache/openf1_http_cache.sqlite`. F1's static timing archive now answers 401 to anonymous requests, so uncached sessions are not requested from it. Sessions an event never held (FP2/FP3 on sprint weekends) get an `.unavailable.json` marker and are skipped on later runs; `--retry-missing` asks again and `--refresh` re-downloads. A rate limit pauses the run, and the same command resumes it. The strategy planner reads cached practice laps (FP2, then FP1, then FP3), never race laps. OpenF1 has no lap-accuracy flag, so its laps count as accurate only with all three sector times; practice stints are assumed to end with an in-lap.
+
 ## Existing prediction/data tools
 
 Home → PREDICTION / DATA TOOLS exposes named-race prediction, season backtest, historical refresh and the race directory. Work runs in a separate process with a bounded output panel. Escape stops that process. Earlier history remains available for training/calibration; the season view filters measured evaluation rows. The original commands still work:
@@ -89,6 +93,9 @@ uv run python run_pipeline.py predict --season 2026 --race Singapore --cutoff no
 # Optional manual grid scenario (driver ID or three-letter abbreviation):
 uv run python run_pipeline.py predict --season 2026 --race next --cutoff now --grid-penalty RUS=back --grid-penalty HAD=back
 uv run python run_pipeline.py status
+# Cache practice and race laps (one parquet per session; resumable):
+uv run python run_pipeline.py ingest-laps --seasons 2024 2025 2026 --sessions FP1 FP2 FP3 R
+uv run python run_pipeline.py laps-status
 uv run python run_pipeline.py legacy-menu
 ```
 
