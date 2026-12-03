@@ -58,8 +58,11 @@ class SessionUnavailable(RuntimeError):
     """The event never held this session, or it has no timing data."""
 
 
-class SourceRateLimited(RuntimeError):
-    """A data source asked us to slow down; the backfill pauses and can resume."""
+class SourcePaused(RuntimeError):
+    """A source is rate-limiting, timing out or down; the backfill pauses and can resume."""
+
+
+SourceRateLimited = SourcePaused  # earlier name
 
 
 def _seconds(series: pd.Series) -> pd.Series:
@@ -206,15 +209,24 @@ class OpenF1Client:
         self.http, self.pause, self.retries = http, pause, retries
 
     def get(self, endpoint: str, **params) -> list[dict]:
+        import requests
         for attempt in range(self.retries + 1):
-            response = self.http.get(f"{OPENF1_URL}/{endpoint}", params=params, timeout=(5, 30))
+            backoff = min(5 * 2 ** attempt, 60)
+            try:
+                response = self.http.get(f"{OPENF1_URL}/{endpoint}", params=params, timeout=(5, 30))
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                if attempt == self.retries:
+                    raise SourcePaused(f"OpenF1 /{endpoint} unreachable after {self.retries + 1} tries: "
+                                       f"{type(exc).__name__}") from exc
+                time.sleep(backoff)
+                continue
             if not getattr(response, "from_cache", False):
                 time.sleep(self.pause)
-            if response.status_code == 429:
-                wait = float(response.headers.get("Retry-After", 2 ** attempt * 5))
+            if response.status_code == 429 or response.status_code >= 500:
                 if attempt == self.retries:
-                    raise SourceRateLimited(f"OpenF1 rate limit on /{endpoint}")
-                time.sleep(min(wait, 60))
+                    raise SourcePaused(f"OpenF1 /{endpoint} answered {response.status_code} after "
+                                       f"{self.retries + 1} tries")
+                time.sleep(min(float(response.headers.get("Retry-After", backoff)), 60))
                 continue
             if response.status_code in (404, 422):
                 return []  # OpenF1's answer for "no data for this filter"
@@ -479,10 +491,10 @@ def ingest_laps(seasons, sessions=DEFAULT_SESSIONS, *, from_race=None, through_r
         state["status"] = "complete"
         state.pop("current", None)
         _progress(root, state)
-    except (RateLimitExceededError, SourceRateLimited) as exc:
-        state["status"], state["last_error"] = "paused_rate_limit", str(exc)
+    except (RateLimitExceededError, SourcePaused) as exc:
+        state["status"], state["last_error"] = "paused", str(exc)
         _progress(root, state)
-        raise ValueError(f"Data-source request limit reached ({exc}). STOPPED with {state['saved']} sessions cached and "
+        raise ValueError(f"Data source paused the backfill ({exc}). STOPPED with {state['saved']} sessions cached and "
                          f"{state['pending']} pending. Run the same command later to resume.") from exc
     except (KeyboardInterrupt, SystemExit):
         state["status"] = "interrupted"

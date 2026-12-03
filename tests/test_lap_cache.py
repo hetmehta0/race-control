@@ -109,7 +109,7 @@ def test_rate_limit_pauses_and_resume_keeps_saved_sessions(monkeypatch, tmp_path
     with pytest.raises(ValueError, match="STOPPED with 1 sessions cached"):
         lapmod.ingest_laps([2026], ["FP2", "R"], race="Australia", as_of=NOW, root=root, loader=loader)
     progress = json.loads((root / "progress.json").read_text())
-    assert progress["status"] == "paused_rate_limit" and progress["pending"] == 1
+    assert progress["status"] == "paused" and progress["pending"] == 1
 
     state = lapmod.ingest_laps([2026], ["FP2", "R"], race="Australia", as_of=NOW, root=root, loader=loader)
     assert state["status"] == "complete" and calls == ["FP2", "R", "R"]
@@ -212,3 +212,39 @@ def test_fastf1_cache_is_tried_first_without_network(monkeypatch):
                         Mock(side_effect=lambda *a, **k: order.append("openf1") or "frame"))
     assert lapmod.load_session_laps(2026, 1, "FP2", race_start="2026-03-08T04:00:00Z") == "frame"
     assert order == ["fastf1", "openf1"]
+
+
+class _Resp:
+    def __init__(self, status, data=None):
+        self.status_code, self._data, self.headers, self.from_cache = status, data, {}, False
+
+    def json(self):
+        return self._data
+
+
+def test_openf1_timeouts_retry_then_pause_instead_of_failing(monkeypatch):
+    import requests
+    monkeypatch.setattr(lapmod.time, "sleep", lambda s: None)
+    http = Mock()
+    http.get.side_effect = [requests.exceptions.ReadTimeout("slow"), _Resp(503), _Resp(200, [{"x": 1}])]
+    assert lapmod.OpenF1Client(http=http).get("laps", session_key=1) == [{"x": 1}]
+
+    http.get.side_effect = requests.exceptions.ReadTimeout("down")
+    with pytest.raises(lapmod.SourcePaused, match="unreachable after 4 tries"):
+        lapmod.OpenF1Client(http=http).get("laps", session_key=1)
+
+
+def test_outage_mid_backfill_pauses_and_resumes(monkeypatch, tmp_path):
+    calls = []
+
+    def outage(season, rnd, code, **kwargs):
+        calls.append(code)
+        if len(calls) == 2:
+            raise lapmod.SourcePaused("OpenF1 /laps unreachable")
+        return cached_frame(season, rnd, code, kwargs["race_start"])
+    loader, root = setup(monkeypatch, tmp_path, outage)
+    with pytest.raises(ValueError, match="paused the backfill"):
+        lapmod.ingest_laps([2026], ["FP2", "R"], race="Australia", as_of=NOW, root=root, loader=loader)
+    assert json.loads((root / "progress.json").read_text())["status"] == "paused"
+    assert lapmod.ingest_laps([2026], ["FP2", "R"], race="Australia", as_of=NOW, root=root,
+                              loader=loader)["status"] == "complete"
