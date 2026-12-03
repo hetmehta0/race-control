@@ -132,6 +132,17 @@ def step_ingest_laps(args):
     print(laps_status())
 
 
+def step_regularisation(args):
+    """Side experiment: L1 / Elastic Net / tuned L2 vs FormRidge. Never changes the production selection."""
+    from src.evaluation.regularisation import format_report, run_regularisation_experiment
+    logger.info("=== REGULARISATION EXPERIMENT ===")
+    report = run_regularisation_experiment(load_features(), args.min_train_races, args.tuning_races,
+                                           last_races=args.last_races)
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    (PROCESSED_DIR / "regularisation_report.json").write_text(json.dumps(report, indent=2, allow_nan=False))
+    print(format_report(report))
+
+
 def step_ingest_summary(seasons=None):
     """Explicit lightweight archive import; no telemetry download or training."""
     from src.ingest.summary_loader import load_summary_history, SummaryUnavailable
@@ -790,7 +801,7 @@ def main():
     parser.add_argument(
         "stage",
         nargs="?", default="interactive",
-        choices=["interactive", "legacy-menu", "status", "ingest", "ingest-summary", "ingest-status", "ingest-laps", "laps-status", "tabularize", "features", "normalize", "train", "evaluate", "forecast-backtest", "predict", "all"],
+        choices=["interactive", "legacy-menu", "status", "ingest", "ingest-summary", "ingest-status", "ingest-laps", "laps-status", "regularisation", "tabularize", "features", "normalize", "train", "evaluate", "forecast-backtest", "predict", "all"],
         help="Pipeline stage to run",
     )
     parser.add_argument("--seasons", nargs="+", type=int, default=None)
@@ -850,6 +861,7 @@ def main():
         "ingest-status": ingestion_status,
         "ingest-laps": lambda: step_ingest_laps(args),
         "laps-status": lambda: print(laps_status()),
+        "regularisation": lambda: step_regularisation(args),
         "tabularize": step_tabularize,
         "features": step_features,
         "normalize": step_normalize,
