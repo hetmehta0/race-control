@@ -1,9 +1,6 @@
 # RACE CONTROL roadmap
 
-Live board: the RACE CONTROL roadmap whiteboard in Claude. This file is the versioned copy.
-
 ## Done
-- **Backed up** to a private GitHub repo.
 - **Lap cache** (`ingest-laps`): practice and race laps per session from FastF1's local cache, then OpenF1. Resumable, pauses on rate limits and timeouts.
 - **L1 / Elastic Net experiment** (`regularisation`): ties FormRidge using roughly half its inputs; not promoted.
 

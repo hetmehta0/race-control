@@ -1,11 +1,19 @@
 # RACE CONTROL
 
+**At a glance**
+
+- A terminal F1 pit-wall tool: pre-race tyre strategy planner, race replay from timing data, live timing adapter, and a race-order forecaster.
+- Strategy search runs seeded Monte Carlo over zero-to-three-stop plans with tyre degradation, fuel correction, pit loss, traffic and safety-car uncertainty.
+- Forecasts are backtested chronologically against a qualifying-order baseline, and the results are reported as measured, including where the baseline wins.
+- About 14k lines of Python (Textual, pandas, LightGBM, FastF1/OpenF1/Jolpica data) with an offline test suite. See [ROADMAP.md](ROADMAP.md) for what is next.
+
 A local Textual/Rich F1 strategy workstation: pre-race tyre planning, timing-driven replay, an anonymous live adapter, and estimated circuit positions. No hosting, API subscription, F1 TV account or paid key. The existing prediction and backtest pipeline remains available. The old Streamlit file is retained for compatibility; the main application is a terminal UI.
 
 ## Run
 
 ```bash
-cd /Users/hetmehta/Documents/f1-predictor
+git clone https://github.com/hetmehta0/race-control.git
+cd race-control
 uv sync
 uv run python run_pipeline.py
 uv run python run_pipeline.py --demo
